@@ -1,12 +1,12 @@
-const { createClient } = require('@libsql/client');
-const sqlite3 = require('sqlite3');
+import { createClient } from '@libsql/client';
+import { randomUUID } from 'node:crypto';
 
 // Turso DB connection - replace with your Turso credentials
 const tursoUrl = process.env.TURSO_DATABASE_URL || 'libsql://your-project.turso.tech';
 const tursoAuthToken = process.env.TURSO_AUTH_TOKEN || 'your-auth-token';
 const db = createClient({ url: tursoUrl, authToken: tursoAuthToken });
 
-const handler = async (event) => {
+export const handler = async (event) => {
   // Enable CORS
   const headers = {
     'Access-Control-Allow-Origin': '*',
@@ -28,21 +28,18 @@ const handler = async (event) => {
   const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
 
   // Helper: run a query
-  const run = (sql, params = []) => new Promise((resolve, reject) => {
-    db.executeSql(sql, params)
-      .then(resolve)
-      .catch(reject);
-  });
+  const run = (sql, params = []) => db.execute(sql, params);
 
   // GET /api/rss - generate RSS feed
   if (event.httpMethod === 'GET' && (event.path === '/api/rss' || event.rawPath === '/api/rss')) {
     try {
-      const posts = await run(`
+      const postsResult = await run(`
         SELECT id, content_markdown, created_at
         FROM posts
         ORDER BY created_at DESC
         LIMIT 50
       `);
+      const posts = postsResult.rows || [];
 
       const rss = `<?xml version="1.0" encoding="UTF-8" ?>
 <rss version="2.0">
@@ -82,19 +79,21 @@ const handler = async (event) => {
       const limit = parseInt(url.searchParams.get('limit') || '20', 10);
       const offset = parseInt(url.searchParams.get('offset') || '0', 10);
 
-      const posts = await run(`
+      const postsResult = await run(`
         SELECT id, content_markdown, image_url, likes_count, created_at,
                author_name, author_handle, author_avatar
         FROM posts
         ORDER BY created_at DESC
         LIMIT ? OFFSET ?
       `, [limit, offset]);
+      const posts = postsResult.rows || [];
 
-      const likes = await run(`
+      const likesResult = await run(`
         SELECT post_id, COUNT(*) as like_count
         FROM likes
         GROUP BY post_id
       `);
+      const likes = likesResult.rows || [];
 
       const likeCounts = {};
       likes.forEach(row => {
@@ -127,6 +126,57 @@ const handler = async (event) => {
     }
   }
 
+  // POST /api/like - like/unlike a post
+  if (event.httpMethod === 'POST' && (event.path?.endsWith('/like') || event.rawPath === '/api/like')) {
+    try {
+      const body = JSON.parse(event.body || '{}');
+      const { post_id, voter_id } = body;
+
+      if (!post_id) {
+        return {
+          statusCode: 400,
+          headers,
+          body: JSON.stringify({ success: false, error: 'post_id is required' }),
+        };
+      }
+
+      const id = voter_id || randomUUID();
+
+      // Check if already liked
+      const existing = await run(
+        `SELECT * FROM likes WHERE post_id = ? AND voter_id = ?`,
+        [post_id, id]
+      );
+
+      if (existing && existing.rows && existing.rows.length > 0) {
+        // Unlike - remove the like
+        await run(`DELETE FROM likes WHERE post_id = ? AND voter_id = ?`, [post_id, id]);
+        const { rows } = await run(`SELECT COUNT(*) as count FROM likes WHERE post_id = ?`, [post_id]);
+        return {
+          statusCode: 200,
+          headers,
+          body: JSON.stringify({ success: true, liked: false, likes_count: rows[0].count }),
+        };
+      } else {
+        // Like - add the like
+        await run(`INSERT INTO likes (post_id, voter_id) VALUES (?, ?)`, [post_id, id]);
+        const { rows } = await run(`SELECT COUNT(*) as count FROM likes WHERE post_id = ?`, [post_id]);
+        return {
+          statusCode: 200,
+          headers,
+          body: JSON.stringify({ success: true, liked: true, likes_count: rows[0].count }),
+        };
+      }
+    } catch (err) {
+      console.error('POST /api/like error:', err);
+      return {
+        statusCode: 500,
+        headers,
+        body: JSON.stringify({ success: false, error: err.message }),
+      };
+    }
+  }
+
   // POST /api/posts - admin create new post
   if (event.httpMethod === 'POST') {
     try {
@@ -151,7 +201,7 @@ const handler = async (event) => {
         };
       }
 
-      const id = crypto.randomUUID();
+      const id = randomUUID();
       const now = new Date().toISOString();
 
       await run(`
@@ -214,64 +264,9 @@ const handler = async (event) => {
     }
   }
 
-  // POST /api/like - like/unlike a post
-  if (event.httpMethod === 'POST' && event.path.endsWith('/like') || event.rawPath === '/api/like') {
-    try {
-      const body = JSON.parse(event.body || '{}');
-      const { post_id, voter_id } = body;
-
-      if (!post_id) {
-        return {
-          statusCode: 400,
-          headers,
-          body: JSON.stringify({ success: false, error: 'post_id is required' }),
-        };
-      }
-
-      // Use voter_id from localStorage or generate a random UUID if not provided
-      const id = voter_id || localStorage?.getItem('voter_uuid') || crypto.randomUUID();
-      localStorage.setItem('voter_uuid', id);
-
-      // Check if already liked
-      const existing = await run(
-        `SELECT * FROM likes WHERE post_id = ? AND voter_id = ?`,
-        [post_id, id]
-      );
-
-      if (existing && existing.rows && existing.rows.length > 0) {
-        // Unlike - remove the like
-        await run(`DELETE FROM likes WHERE post_id = ? AND voter_id = ?`, [post_id, id]);
-        const { rows } = await run(`SELECT COUNT(*) as count FROM likes WHERE post_id = ?`, [post_id]);
-        return {
-          statusCode: 200,
-          headers,
-          body: JSON.stringify({ success: true, liked: false, likes_count: rows[0].count }),
-        };
-      } else {
-        // Like - add the like
-        await run(`INSERT INTO likes (post_id, voter_id) VALUES (?, ?)`, [post_id, id]);
-        const { rows } = await run(`SELECT COUNT(*) as count FROM likes WHERE post_id = ?`, [post_id]);
-        return {
-          statusCode: 200,
-          headers,
-          body: JSON.stringify({ success: true, liked: true, likes_count: rows[0].count }),
-        };
-      }
-    } catch (err) {
-      console.error('POST /api/like error:', err);
-      return {
-        statusCode: 500,
-        headers,
-        body: JSON.stringify({ success: false, error: err.message }),
-      };
-    }
-  }
-
   return {
     statusCode: 404,
     headers,
     body: JSON.stringify({ success: false, error: 'Not found' }),
   };
 };
-
-exports.handler = handler;

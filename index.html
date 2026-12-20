@@ -120,12 +120,11 @@
       DISPLAY_NAME: 'korry',
       HANDLE: '@korrykatti',
       BIO: 'yeah yeah yeah.',
-      AVATAR_URL: 'https://i.pinimg.com/736x/4c/15/91/4c15919c2a3bb3e563dd7c3f78849b1a.jpg',
-      ADMIN_PASSWORD: 'admin123'
+      AVATAR_URL: 'https://i.pinimg.com/736x/4c/15/91/4c15919c2a3bb3e563dd7c3f78849b1a.jpg'
     };
 
     // State
-    let adminPassword = localStorage.getItem('admin_password') || '';
+    let adminPassword = '';
     let isAdmin = false;
     let voterUUID = localStorage.getItem('voter_uuid') || crypto.randomUUID();
     localStorage.setItem('voter_uuid', voterUUID);
@@ -156,7 +155,9 @@
         const response = await fetch('/api/posts?limit=50&offset=0');
         const data = await response.json();
         if (data.success) renderPosts(data.posts);
+        else console.error('Failed to load posts:', data.error || data);
       } catch (err) {
+        console.error('Failed to load posts:', err);
         elements.feed.innerHTML = `<div class="text-center py-20 text-gray-600 italic">Failed to load the feed.</div>`;
       }
     }
@@ -175,7 +176,7 @@
       card.className = 'group transition-all';
       card.id = `post-${post.id}`;
 
-      const contentHtml = window.dompurify.sanitize(marked(post.content_markdown));
+      const contentHtml = window.DOMPurify.sanitize(marked.parse(post.content_markdown));
 
       card.innerHTML = `
         <div class="flex items-start space-x-4">
@@ -320,19 +321,17 @@
     async function handleAuth() {
       if (isAdmin) {
         isAdmin = false;
-        localStorage.setItem('admin_password', '');
+        adminPassword = '';
         updateAdminUI();
         loadPosts(); // Reload to remove delete buttons
         return;
       }
       const pw = prompt('Admin Password:');
-      if (pw === CONFIG.ADMIN_PASSWORD) {
+      if (pw) {
+        adminPassword = pw;
         isAdmin = true;
-        localStorage.setItem('admin_password', pw);
         updateAdminUI();
         loadPosts(); // Reload to show delete buttons
-      } else if (pw !== null) {
-        alert('Invalid credentials.');
       }
     }
 
@@ -352,9 +351,17 @@
         const res = await fetch('/api/posts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ content_markdown: content, image_url: img, admin_password: CONFIG.ADMIN_PASSWORD })
+          body: JSON.stringify({ content_markdown: content, image_url: img, admin_password: adminPassword })
         });
         const data = await res.json();
+        if (res.status === 403) {
+          alert(data.error || 'Invalid admin password');
+          isAdmin = false;
+          adminPassword = '';
+          updateAdminUI();
+          loadPosts();
+          return;
+        }
         if (data.success) {
           elements.postContent.value = '';
           elements.imageUrl.value = '';
@@ -378,9 +385,17 @@
         const res = await fetch('/api/posts', {
           method: 'DELETE',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id, admin_password: CONFIG.ADMIN_PASSWORD })
+          body: JSON.stringify({ postId: id, admin_password: adminPassword })
         });
         const data = await res.json();
+        if (res.status === 403) {
+          alert(data.error || 'Invalid admin password');
+          isAdmin = false;
+          adminPassword = '';
+          updateAdminUI();
+          loadPosts();
+          return;
+        }
         if (data.success) loadPosts();
         else alert(data.error);
       } catch (err) { alert('Delete failed.'); }
@@ -392,12 +407,6 @@
       elements.charWarning.classList.toggle('hidden', len <= 1600);
       elements.charCounter.classList.toggle('text-red-500', len > 1800);
     };
-
-    // Persistence Check
-    if (adminPassword === CONFIG.ADMIN_PASSWORD) {
-      isAdmin = true;
-      updateAdminUI();
-    }
 
     loadPosts();
   </script>

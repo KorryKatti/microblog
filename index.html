@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Microblog</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@2.4.0/dist/purify.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    :root { color-scheme: dark; }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #111111;
+      color: #eeeeee;
+      line-height: 1.6;
+    }
+
+    .post-content h1, .post-content h2, .post-content h3 { font-weight: 700; margin-top: 1.5rem; margin-bottom: 0.5rem; color: #fff; }
+    .post-content p { margin-bottom: 1rem; }
+    .post-content a { color: #58a6ff; text-decoration: underline; text-underline-offset: 2px; }
+    .post-content blockquote { border-left: 3px solid #333; padding-left: 1rem; color: #888; font-style: italic; margin: 1rem 0; }
+    .post-content code { background: #222; padding: 0.2rem 0.4rem; border-radius: 4px; font-size: 0.9em; }
+    .post-content pre { background: #222; padding: 1rem; border-radius: 8px; overflow-x: auto; margin: 1rem 0; }
+    .post-content img { border-radius: 8px; margin: 1rem 0; max-width: 100%; height: auto; border: 1px solid #222; }
+
+    /* Custom Transitions */
+    .composer-wrap {
+      max-height: 0;
+      overflow: hidden;
+      transition: max-height 0.4s cubic-bezier(0, 1, 0, 1);
+    }
+    .composer-wrap.active {
+      max-height: 1000px;
+      transition: max-height 0.4s ease-in-out;
+    }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-track { background: #111; }
+    ::-webkit-scrollbar-thumb { background: #333; border-radius: 10px; }
+    ::-webkit-scrollbar-thumb:hover { background: #444; }
+
+    .btn-icon { @apply p-2 hover:bg-white/5 rounded-full transition-colors text-gray-400 hover:text-white; }
+  </style>
+</head>
+<body class="min-h-screen bg-[#111111] text-[#eeeeee] flex flex-col antialiased selection:bg-white/10">
+  <header class="py-12 px-6 max-w-2xl mx-auto w-full shrink-0">
+    <div class="flex items-center justify-between">
+      <div class="space-y-1">
+        <h1 class="text-2xl font-bold tracking-tight text-white leading-none">Microblog</h1>
+        <p id="profile-bio" class="text-gray-500 text-sm">Powered by <a href="https://github.com/KorryKatti/microblog" class="hover:text-white underline" target="_blank">microblog</a></p>
+      </div>
+      <button id="admin-toggle-header" class="btn-icon" title="Admin Login">
+        <span id="lock-icon" class="text-lg">🔒</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="flex-grow max-w-2xl mx-auto w-full px-6">
+    <!-- Admin Composer -->
+    <div id="composer-wrap" class="composer-wrap mb-12 border-b border-white/5 pb-12">
+      <div class="space-y-4 bg-white/5 p-6 rounded-2xl border border-white/5 shadow-2xl">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-sm font-bold uppercase tracking-widest text-gray-400">New Entry</h3>
+          <button id="close-composer" class="text-gray-500 hover:text-white transition-colors">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+          </button>
+        </div>
+        <textarea id="post-content" class="w-full h-40 bg-transparent border-none focus:ring-0 text-lg placeholder-gray-600 resize-none p-0" placeholder="What's the update?"></textarea>
+
+        <div class="flex items-center space-x-3">
+          <div class="flex-1 bg-black/20 rounded-lg flex items-center px-3 border border-white/5 focus-within:border-white/20 transition-colors">
+            <svg class="w-4 h-4 text-gray-500 mr-2 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+            <input type="text" id="image-url" class="bg-transparent border-none focus:ring-0 text-sm w-full py-2 placeholder-gray-700" placeholder="Image URL (optional)">
+          </div>
+          <button id="preview-image" class="text-xs font-bold uppercase tracking-widest text-gray-500 hover:text-white transition-colors shrink-0">Preview</button>
+        </div>
+
+        <div id="image-preview-container"></div>
+
+        <div class="flex items-center justify-between pt-4">
+          <div class="flex flex-col">
+            <span id="char-counter" class="text-[10px] font-mono text-gray-600 uppercase tracking-tighter">0 / 1800</span>
+            <span id="char-warning" class="text-[9px] text-red-500 font-bold hidden">WARN: URL LIMIT REACHED</span>
+          </div>
+          <button id="post-button" class="bg-white text-black px-8 py-2.5 rounded-full font-bold hover:bg-gray-200 transition-all active:scale-95 disabled:opacity-50 disabled:active:scale-100 flex items-center space-x-2 shrink-0">
+            <span>Publish</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Timeline -->
+    <div id="feed" class="space-y-16 pb-24">
+      <!-- Skeleton Loading -->
+      <div class="animate-pulse space-y-4">
+        <div class="h-4 bg-white/5 rounded w-1/3"></div>
+        <div class="h-24 bg-white/5 rounded"></div>
+        <div class="h-4 bg-white/5 rounded w-1/4"></div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="mt-auto py-12 border-t border-white/5 px-6 shrink-0">
+    <div class="max-w-2xl mx-auto flex flex-col md:flex-row justify-between items-center text-gray-600 text-sm space-y-4 md:space-y-0">
+      <p>© 2026 Microblog</p>
+      <div class="flex items-center space-x-6 uppercase tracking-widest text-[10px] font-bold">
+        <button id="admin-toggle-footer" class="hover:text-white transition-colors">Admin Access</button>
+        <a href="#" class="hover:text-white transition-colors">RSS Feed</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    // Configuration
+    const CONFIG = {
+      ADMIN_EMAIL: 'korry@2652589.xyz',
+      DISPLAY_NAME: 'korry',
+      HANDLE: '@korrykatti',
+      BIO: 'yeah yeah yeah.',
+      AVATAR_URL: 'https://i.pinimg.com/736x/4c/15/91/4c15919c2a3bb3e563dd7c3f78849b1a.jpg',
+      ADMIN_PASSWORD: 'admin123'
+    };
+
+    // State
+    let adminPassword = localStorage.getItem('admin_password') || '';
+    let isAdmin = false;
+    let voterUUID = localStorage.getItem('voter_uuid') || crypto.randomUUID();
+    localStorage.setItem('voter_uuid', voterUUID);
+
+    // Elements
+    const elements = {
+      adminToggleHeader: document.getElementById('admin-toggle-header'),
+      adminToggleFooter: document.getElementById('admin-toggle-footer'),
+      lockIcon: document.getElementById('lock-icon'),
+      composerWrap: document.getElementById('composer-wrap'),
+      closeComposer: document.getElementById('close-composer'),
+      postContent: document.getElementById('post-content'),
+      imageUrl: document.getElementById('image-url'),
+      previewBtn: document.getElementById('preview-image'),
+      imgPreviewWrap: document.getElementById('image-preview-container'),
+      charCounter: document.getElementById('char-counter'),
+      charWarning: document.getElementById('char-warning'),
+      postBtn: document.getElementById('post-button'),
+      feed: document.getElementById('feed'),
+      bio: document.getElementById('profile-bio')
+    };
+
+    // Init
+    elements.bio.textContent = CONFIG.BIO;
+
+    async function loadPosts() {
+      try {
+        const response = await fetch('/api/posts?limit=50&offset=0');
+        const data = await response.json();
+        if (data.success) renderPosts(data.posts);
+      } catch (err) {
+        elements.feed.innerHTML = `<div class="text-center py-20 text-gray-600 italic">Failed to load the feed.</div>`;
+      }
+    }
+
+    function renderPosts(posts) {
+      elements.feed.innerHTML = '';
+      if (!posts.length) {
+        elements.feed.innerHTML = `<div class="text-center py-32 text-gray-600 border border-dashed border-white/5 rounded-3xl italic">Silence is golden. No posts yet.</div>`;
+        return;
+      }
+      posts.forEach(post => elements.feed.appendChild(createPostElement(post)));
+    }
+
+    function createPostElement(post) {
+      const card = document.createElement('article');
+      card.className = 'group transition-all';
+      card.id = `post-${post.id}`;
+
+      const contentHtml = window.dompurify.sanitize(marked(post.content_markdown));
+
+      card.innerHTML = `
+        <div class="flex items-start space-x-4">
+          <img src="${post.author_avatar || CONFIG.AVATAR_URL}" class="w-10 h-10 rounded-full grayscale hover:grayscale-0 transition-all border border-white/10">
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center space-x-2 mb-1">
+              <span class="font-bold text-white leading-none">${post.author_name || CONFIG.DISPLAY_NAME}</span>
+              <span class="text-gray-600 text-xs font-mono leading-none">${post.author_handle || CONFIG.HANDLE}</span>
+              <span class="text-gray-700 text-[10px] uppercase font-bold tracking-tighter leading-none">• ${formatTime(post.created_at)}</span>
+            </div>
+
+            <div class="post-content text-gray-300">
+              ${contentHtml}
+              ${post.image_url ? `<img src="${post.image_url}" class="mt-4 hover:border-white/20 transition-colors shadow-2xl" loading="lazy">` : ''}
+            </div>
+
+            <div class="mt-6 flex items-center space-x-8 opacity-40 group-hover:opacity-100 transition-opacity">
+              <button class="like-btn flex items-center space-x-2 text-xs font-bold uppercase tracking-widest hover:text-red-500 transition-colors ${post.liked ? 'text-red-500' : 'text-gray-500'}">
+                <svg class="w-4 h-4 ${post.liked ? 'fill-current' : 'fill-none'}" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"></path></svg>
+                <span>${post.likes_count || 0}</span>
+              </button>
+
+              <button class="reply-btn flex items-center space-x-2 text-xs font-bold uppercase tracking-widest text-gray-500 hover:text-blue-500 transition-colors">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"></path></svg>
+                <span>Reply</span>
+              </button>
+
+              <button class="copy-btn text-gray-500 hover:text-white transition-colors" title="Copy Link">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+              </button>
+
+              ${isAdmin ? `
+                <button class="delete-btn text-gray-700 hover:text-red-600 transition-colors ml-auto" title="Delete Post">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                </button>
+              ` : ''}
+            </div>
+            <div class="reply-wrap hidden mt-6 p-6 bg-white/5 rounded-2xl border border-white/5"></div>
+          </div>
+        </div>
+      `;
+
+      // Events
+      const likeBtn = card.querySelector('.like-btn');
+      const replyBtn = card.querySelector('.reply-btn');
+      const copyBtn = card.querySelector('.copy-btn');
+      const deleteBtn = card.querySelector('.delete-btn');
+      const replyWrap = card.querySelector('.reply-wrap');
+
+      likeBtn.onclick = () => handleLike(post.id, likeBtn);
+      replyBtn.onclick = () => toggleReply(post.id, post.author_handle || CONFIG.HANDLE, replyWrap);
+      copyBtn.onclick = () => {
+        const url = `${window.location.origin}${window.location.pathname}#post-${post.id}`;
+        navigator.clipboard.writeText(url).then(() => {
+          const original = copyBtn.innerHTML;
+          copyBtn.innerHTML = `<svg class="w-4 h-4 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>`;
+          setTimeout(() => copyBtn.innerHTML = original, 2000);
+        });
+      };
+      if (deleteBtn) deleteBtn.onclick = () => handleDelete(post.id);
+
+      return card;
+    }
+
+    function formatTime(iso) {
+      const diff = new Date() - new Date(iso);
+      if (diff < 60000) return 'now';
+      if (diff < 3600000) return `${Math.floor(diff/60000)}m`;
+      if (diff < 86400000) return `${Math.floor(diff/3600000)}h`;
+      return `${Math.floor(diff/86400000)}d`;
+    }
+
+    async function handleLike(postId, btn) {
+      try {
+        const res = await fetch('/api/like', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ post_id: postId, voter_id: voterUUID })
+        });
+        const data = await res.json();
+        if (data.success) {
+          const svg = btn.querySelector('svg');
+          const count = btn.querySelector('span');
+          data.liked ? svg.classList.add('fill-current') : svg.classList.remove('fill-current');
+          btn.classList.toggle('text-red-500', data.liked);
+          count.textContent = data.likes_count;
+        }
+      } catch (err) {}
+    }
+
+    function toggleReply(postId, handle, wrap) {
+      if (!wrap.classList.contains('hidden')) return wrap.classList.add('hidden');
+      wrap.classList.remove('hidden');
+      wrap.innerHTML = `
+        <div class="space-y-4">
+          <div class="text-[10px] font-bold uppercase tracking-widest text-gray-500 flex items-center space-x-2">
+            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"></path></svg>
+            <span>Replying to ${handle}</span>
+          </div>
+          <textarea class="w-full bg-transparent border-none focus:ring-0 text-sm placeholder-gray-700 resize-none h-24" placeholder="Your reply message..."></textarea>
+          <div class="flex justify-between items-center pt-2 border-t border-white/5">
+            <span class="text-[9px] font-mono text-gray-600 char-count">0 / 1800</span>
+            <div class="flex space-x-3">
+              <button class="text-[10px] font-bold uppercase tracking-widest text-gray-500 hover:text-white copy-mail">Copy Email</button>
+              <button class="bg-white text-black px-4 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-widest send-mail">Send in Mail</button>
+            </div>
+          </div>
+        </div>
+      `;
+
+      const txt = wrap.querySelector('textarea');
+      const count = wrap.querySelector('.char-count');
+      txt.oninput = () => count.textContent = `${txt.value.length} / 1800`;
+
+      const getMailLink = () => {
+        const link = `${window.location.origin}${window.location.pathname}#post-${postId}`;
+        const subject = `Reply: ${handle} (${link})`;
+        const body = `Replying to your update:\n\n---\n${txt.value}\n\n---\nSent from Microblog`;
+        return `mailto:${CONFIG.ADMIN_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+      };
+
+      wrap.querySelector('.copy-mail').onclick = () => {
+        navigator.clipboard.writeText(getMailLink()).then(() => alert('Mailto link copied!'));
+      };
+      wrap.querySelector('.send-mail').onclick = () => window.location.href = getMailLink();
+      txt.focus();
+    }
+
+    elements.previewBtn.onclick = () => {
+      const url = elements.imageUrl.value.trim();
+      if (url) {
+        elements.imgPreviewWrap.innerHTML = `<div class="relative mt-4 group"><img src="${url}" class="rounded-xl border border-white/10 w-full h-48 object-cover shadow-2xl transition-transform group-hover:scale-[1.01]"><button id="remove-preview" class="absolute top-3 right-3 bg-black/60 p-2 rounded-full hover:bg-black/80 transition-colors"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg></button></div>`;
+        document.getElementById('remove-preview').onclick = () => elements.imgPreviewWrap.innerHTML = '';
+      }
+    };
+
+    function updateAdminUI() {
+      isAdmin ? elements.composerWrap.classList.add('active') : elements.composerWrap.classList.remove('active');
+      elements.lockIcon.textContent = isAdmin ? '🔓' : '🔒';
+    }
+
+    async function handleAuth() {
+      if (isAdmin) {
+        isAdmin = false;
+        localStorage.setItem('admin_password', '');
+        updateAdminUI();
+        loadPosts(); // Reload to remove delete buttons
+        return;
+      }
+      const pw = prompt('Admin Password:');
+      if (pw === CONFIG.ADMIN_PASSWORD) {
+        isAdmin = true;
+        localStorage.setItem('admin_password', pw);
+        updateAdminUI();
+        loadPosts(); // Reload to show delete buttons
+      } else if (pw !== null) {
+        alert('Invalid credentials.');
+      }
+    }
+
+    elements.adminToggleHeader.onclick = handleAuth;
+    elements.adminToggleFooter.onclick = handleAuth;
+    elements.closeComposer.onclick = () => elements.composerWrap.classList.remove('active');
+
+    elements.postBtn.onclick = async () => {
+      const content = elements.postContent.value.trim();
+      const img = elements.imageUrl.value.trim();
+      if (!content) return alert('Content required.');
+
+      elements.postBtn.disabled = true;
+      elements.postBtn.textContent = 'Publishing...';
+
+      try {
+        const res = await fetch('/api/posts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ content_markdown: content, image_url: img, admin_password: CONFIG.ADMIN_PASSWORD })
+        });
+        const data = await res.json();
+        if (data.success) {
+          elements.postContent.value = '';
+          elements.imageUrl.value = '';
+          elements.imgPreviewWrap.innerHTML = '';
+          elements.charCounter.textContent = '0 / 1800';
+          loadPosts();
+        } else {
+          alert(data.error);
+        }
+      } catch (err) {
+        alert('Failed to publish.');
+      } finally {
+        elements.postBtn.disabled = false;
+        elements.postBtn.textContent = 'Publish';
+      }
+    };
+
+    async function handleDelete(id) {
+      if (!confirm('Delete this post permanently?')) return;
+      try {
+        const res = await fetch('/api/posts', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, admin_password: CONFIG.ADMIN_PASSWORD })
+        });
+        const data = await res.json();
+        if (data.success) loadPosts();
+        else alert(data.error);
+      } catch (err) { alert('Delete failed.'); }
+    }
+
+    elements.postContent.oninput = () => {
+      const len = elements.postContent.value.length;
+      elements.charCounter.textContent = `${len} / 1800`;
+      elements.charWarning.classList.toggle('hidden', len <= 1600);
+      elements.charCounter.classList.toggle('text-red-500', len > 1800);
+    };
+
+    // Persistence Check
+    if (adminPassword === CONFIG.ADMIN_PASSWORD) {
+      isAdmin = true;
+      updateAdminUI();
+    }
+
+    loadPosts();
+  </script>
+</body>
+</html>

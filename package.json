@@ -1,0 +1,12 @@
+{
+  "name": "microblog-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node netlify/functions/api.js"
+  },
+  "dependencies": {
+    "@libsql/client": "^2.0.0"
+  }
+}

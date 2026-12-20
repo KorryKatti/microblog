@@ -31,6 +31,16 @@ A lightweight, Twitter/Mastodon-inspired personal microblogging platform.
    - Connect this repository to your Netlify account for continuous deployment.
    - Alternatively, use the Netlify CLI: `netlify deploy --prod`.
 
+## API
+
+The backend is one Netlify Function that serves `/api/*`. Responses are JSON unless noted.
+
+- `GET /api/posts?limit=50&offset=0` returns `{ success: true, posts: [...] }`. Each post has `id`, `content_markdown`, `image_url`, `likes_count`, `created_at`, and the author fields.
+- `POST /api/posts` creates a post. Send `content_markdown`, optional `image_url`, optional author fields, and `admin_password` in the JSON body. Returns 201 with the new post, or 403 if the password is wrong.
+- `DELETE /api/posts` deletes a post. Send `postId` and `admin_password` in the JSON body. It also removes likes for that post.
+- `POST /api/like` toggles a like. Send `post_id` and `voter_id`. Returns `{ success: true, liked, likes_count }`.
+- `GET /api/rss` returns an RSS 2.0 XML feed of the latest 50 posts.
+
 ## License
 
 This project is open source and available at [https://github.com/KorryKatti/microblog](https://github.com/KorryKatti/microblog).

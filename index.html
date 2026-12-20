@@ -177,14 +177,17 @@
       card.id = `post-${post.id}`;
 
       const contentHtml = window.DOMPurify.sanitize(marked.parse(post.content_markdown));
+      const authorName = post.author_name && post.author_name !== 'Your Name' ? post.author_name : CONFIG.DISPLAY_NAME;
+      const authorHandle = post.author_handle && post.author_handle !== '@yourhandle' ? post.author_handle : CONFIG.HANDLE;
+      const authorAvatar = post.author_avatar && post.author_avatar !== '/avatar.svg' ? post.author_avatar : CONFIG.AVATAR_URL;
 
       card.innerHTML = `
         <div class="flex items-start space-x-4">
-          <img src="${post.author_avatar || CONFIG.AVATAR_URL}" class="w-10 h-10 rounded-full grayscale hover:grayscale-0 transition-all border border-white/10">
+          <img src="${authorAvatar}" class="w-10 h-10 rounded-full grayscale hover:grayscale-0 transition-all border border-white/10">
           <div class="flex-1 min-w-0">
             <div class="flex items-center space-x-2 mb-1">
-              <span class="font-bold text-white leading-none">${post.author_name || CONFIG.DISPLAY_NAME}</span>
-              <span class="text-gray-600 text-xs font-mono leading-none">${post.author_handle || CONFIG.HANDLE}</span>
+              <span class="font-bold text-white leading-none">${authorName}</span>
+              <span class="text-gray-600 text-xs font-mono leading-none">${authorHandle}</span>
               <span class="text-gray-700 text-[10px] uppercase font-bold tracking-tighter leading-none">• ${formatTime(post.created_at)}</span>
             </div>
 
@@ -227,7 +230,7 @@
       const replyWrap = card.querySelector('.reply-wrap');
 
       likeBtn.onclick = () => handleLike(post.id, likeBtn);
-      replyBtn.onclick = () => toggleReply(post.id, post.author_handle || CONFIG.HANDLE, replyWrap);
+      replyBtn.onclick = () => toggleReply(post.id, authorHandle, replyWrap);
       copyBtn.onclick = () => {
         const url = `${window.location.origin}${window.location.pathname}#post-${post.id}`;
         navigator.clipboard.writeText(url).then(() => {
@@ -351,7 +354,7 @@
         const res = await fetch('/api/posts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ content_markdown: content, image_url: img, admin_password: adminPassword })
+          body: JSON.stringify({ content_markdown: content, image_url: img, admin_password: adminPassword, author_name: CONFIG.DISPLAY_NAME, author_handle: CONFIG.HANDLE, author_avatar: CONFIG.AVATAR_URL })
         });
         const data = await res.json();
         if (res.status === 403) {
